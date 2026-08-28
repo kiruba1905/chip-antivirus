@@ -1,0 +1,5 @@
+networkx>=3.0
+matplotlib>=3.7.0
+streamlit>=1.30.0
+pyvis>=0.3.2
+pandas>=2.0.0

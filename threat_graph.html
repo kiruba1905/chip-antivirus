@@ -1,0 +1,94 @@
+
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <meta charset="utf-8">
+        <script type="text/javascript" src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+        <style>
+            html, body {
+                margin: 0; padding: 0; width: 100%; height: 100%;
+                background-color: #0b0e14; overflow: hidden;
+                font-family: 'Segoe UI', sans-serif;
+            }
+            #network { width: 100%; height: 100%; }
+            .legend {
+                position: absolute; bottom: 15px; left: 15px;
+                background: rgba(18, 24, 32, 0.9);
+                border: 1px solid #233044; border-radius: 6px;
+                padding: 10px 14px; font-size: 12px; color: #8b949e;
+                backdrop-filter: blur(4px); z-index: 10;
+                display: flex; gap: 15px;
+            }
+            .legend-item { display: flex; align-items: center; gap: 6px; }
+            .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+            .mode-toggle {
+                position: absolute; top: 15px; right: 15px;
+                background: rgba(18, 24, 32, 0.9); border: 1px solid #233044;
+                border-radius: 6px; padding: 6px 12px; font-size: 12px; color: #00d2ff;
+                cursor: pointer; z-index: 10;
+            }
+        </style>
+    </head>
+    <body>
+        <button class="mode-toggle" onclick="toggleLayout()">⇄ Switch Layout (Flowchart / Free)</button>
+        <div class="legend">
+            <div class="legend-item"><span class="dot" style="background:#00e575;"></span> Ports (Inputs/Outputs)</div>
+            <div class="legend-item"><span class="dot" style="background:#0284c7;"></span> Logic Gates</div>
+            <div class="legend-item"><span class="dot" style="background:#1e2430; border:1px solid #38bdf8;"></span> Signals / Wires</div>
+            <div class="legend-item"><span class="dot" style="background:#ff3860;"></span> Malicious Attack Path</div>
+        </div>
+        <div id="network"></div>
+
+        <script>
+            const nodes = new vis.DataSet([{"id": "clk", "label": "\u2699\ufe0f clk", "title": "Control Line: clk", "color": {"background": "#475569", "border": "#1e293b", "highlight": {"background": "#ffb703", "border": "#ffffff"}}, "font": {"color": "#ffffff", "size": 13, "face": "Segoe UI", "bold": true}, "shape": "ellipse", "borderWidth": 2, "margin": 10, "shadow": true, "level": 0}, {"id": "rst", "label": "\u2699\ufe0f rst", "title": "Control Line: rst", "color": {"background": "#475569", "border": "#1e293b", "highlight": {"background": "#ffb703", "border": "#ffffff"}}, "font": {"color": "#ffffff", "size": 13, "face": "Segoe UI", "bold": true}, "shape": "ellipse", "borderWidth": 2, "margin": 10, "shadow": true, "level": 0}, {"id": "a", "label": "\ud83d\udce5 a", "title": "Primary Input Port: a", "color": {"background": "#00e575", "border": "#1e293b", "highlight": {"background": "#ffb703", "border": "#ffffff"}}, "font": {"color": "#000000", "size": 13, "face": "Segoe UI", "bold": true}, "shape": "ellipse", "borderWidth": 2, "margin": 10, "shadow": true, "level": 0}, {"id": "b", "label": "\ud83d\udce5 b", "title": "Primary Input Port: b", "color": {"background": "#00e575", "border": "#1e293b", "highlight": {"background": "#ffb703", "border": "#ffffff"}}, "font": {"color": "#000000", "size": 13, "face": "Segoe UI", "bold": true}, "shape": "ellipse", "borderWidth": 2, "margin": 10, "shadow": true, "level": 0}, {"id": "sel", "label": "\ud83d\udce5 sel", "title": "Primary Input Port: sel", "color": {"background": "#00e575", "border": "#1e293b", "highlight": {"background": "#ffb703", "border": "#ffffff"}}, "font": {"color": "#000000", "size": 13, "face": "Segoe UI", "bold": true}, "shape": "ellipse", "borderWidth": 2, "margin": 10, "shadow": true, "level": 0}, {"id": "out", "label": "\ud83d\udce4 out", "title": "Primary Output Port: out", "color": {"background": "#00e575", "border": "#1e293b", "highlight": {"background": "#ffb703", "border": "#ffffff"}}, "font": {"color": "#000000", "size": 13, "face": "Segoe UI", "bold": true}, "shape": "ellipse", "borderWidth": 2, "margin": 10, "shadow": true, "level": 4}, {"id": "carry_out", "label": "\ud83d\udce4 carry_out", "title": "Primary Output Port: carry_out", "color": {"background": "#00e575", "border": "#1e293b", "highlight": {"background": "#ffb703", "border": "#ffffff"}}, "font": {"color": "#000000", "size": 13, "face": "Segoe UI", "bold": true}, "shape": "ellipse", "borderWidth": 2, "margin": 10, "shadow": true, "level": 4}, {"id": "g1", "label": "wire: g1", "title": "Internal Net: g1", "color": {"background": "#1e2430", "border": "#38bdf8", "highlight": {"background": "#ffb703", "border": "#ffffff"}}, "font": {"color": "#ffffff", "size": 13, "face": "Segoe UI", "bold": true}, "shape": "database", "borderWidth": 2, "margin": 10, "shadow": true, "level": 2}, {"id": "w_sum", "label": "wire: w_sum", "title": "Internal Net: w_sum", "color": {"background": "#1e2430", "border": "#38bdf8", "highlight": {"background": "#ffb703", "border": "#ffffff"}}, "font": {"color": "#ffffff", "size": 13, "face": "Segoe UI", "bold": true}, "shape": "database", "borderWidth": 2, "margin": 10, "shadow": true, "level": 2}, {"id": "g2", "label": "wire: g2", "title": "Internal Net: g2", "color": {"background": "#1e2430", "border": "#38bdf8", "highlight": {"background": "#ffb703", "border": "#ffffff"}}, "font": {"color": "#ffffff", "size": 13, "face": "Segoe UI", "bold": true}, "shape": "database", "borderWidth": 2, "margin": 10, "shadow": true, "level": 2}, {"id": "g3", "label": "wire: g3", "title": "Internal Net: g3", "color": {"background": "#1e2430", "border": "#38bdf8", "highlight": {"background": "#ffb703", "border": "#ffffff"}}, "font": {"color": "#ffffff", "size": 13, "face": "Segoe UI", "bold": true}, "shape": "database", "borderWidth": 2, "margin": 10, "shadow": true, "level": 2}, {"id": "w_sel1", "label": "wire: w_sel1", "title": "Internal Net: w_sel1", "color": {"background": "#1e2430", "border": "#38bdf8", "highlight": {"background": "#ffb703", "border": "#ffffff"}}, "font": {"color": "#ffffff", "size": 13, "face": "Segoe UI", "bold": true}, "shape": "database", "borderWidth": 2, "margin": 10, "shadow": true, "level": 2}, {"id": "g4", "label": "wire: g4", "title": "Internal Net: g4", "color": {"background": "#1e2430", "border": "#38bdf8", "highlight": {"background": "#ffb703", "border": "#ffffff"}}, "font": {"color": "#ffffff", "size": 13, "face": "Segoe UI", "bold": true}, "shape": "database", "borderWidth": 2, "margin": 10, "shadow": true, "level": 2}, {"id": "inv_sel", "label": "\u26a1 inv_sel", "title": "Node: inv_sel<br>Type: unknown", "color": {"background": "#0284c7", "border": "#1e293b", "highlight": {"background": "#ffb703", "border": "#ffffff"}}, "font": {"color": "#ffffff", "size": 13, "face": "Segoe UI", "bold": true}, "shape": "box", "borderWidth": 2, "margin": 10, "shadow": true, "level": 3}, {"id": "g5", "label": "wire: g5", "title": "Internal Net: g5", "color": {"background": "#1e2430", "border": "#38bdf8", "highlight": {"background": "#ffb703", "border": "#ffffff"}}, "font": {"color": "#ffffff", "size": 13, "face": "Segoe UI", "bold": true}, "shape": "database", "borderWidth": 2, "margin": 10, "shadow": true, "level": 2}, {"id": "w_sel2", "label": "wire: w_sel2", "title": "Internal Net: w_sel2", "color": {"background": "#1e2430", "border": "#38bdf8", "highlight": {"background": "#ffb703", "border": "#ffffff"}}, "font": {"color": "#ffffff", "size": 13, "face": "Segoe UI", "bold": true}, "shape": "database", "borderWidth": 2, "margin": 10, "shadow": true, "level": 2}, {"id": "g6", "label": "wire: g6", "title": "Internal Net: g6", "color": {"background": "#1e2430", "border": "#38bdf8", "highlight": {"background": "#ffb703", "border": "#ffffff"}}, "font": {"color": "#ffffff", "size": 13, "face": "Segoe UI", "bold": true}, "shape": "database", "borderWidth": 2, "margin": 10, "shadow": true, "level": 2}]);
+            const edges = new vis.DataSet([{"from": "a", "to": "g1", "arrows": {"to": {"enabled": true, "scaleFactor": 0.8}}, "color": {"color": "#475569", "highlight": "#00d2ff"}, "width": 1.5, "smooth": {"type": "cubicBezier", "roundness": 0.4}}, {"from": "a", "to": "g2", "arrows": {"to": {"enabled": true, "scaleFactor": 0.8}}, "color": {"color": "#475569", "highlight": "#00d2ff"}, "width": 1.5, "smooth": {"type": "cubicBezier", "roundness": 0.4}}, {"from": "a", "to": "g5", "arrows": {"to": {"enabled": true, "scaleFactor": 0.8}}, "color": {"color": "#475569", "highlight": "#00d2ff"}, "width": 1.5, "smooth": {"type": "cubicBezier", "roundness": 0.4}}, {"from": "b", "to": "g1", "arrows": {"to": {"enabled": true, "scaleFactor": 0.8}}, "color": {"color": "#475569", "highlight": "#00d2ff"}, "width": 1.5, "smooth": {"type": "cubicBezier", "roundness": 0.4}}, {"from": "b", "to": "g2", "arrows": {"to": {"enabled": true, "scaleFactor": 0.8}}, "color": {"color": "#475569", "highlight": "#00d2ff"}, "width": 1.5, "smooth": {"type": "cubicBezier", "roundness": 0.4}}, {"from": "sel", "to": "g3", "arrows": {"to": {"enabled": true, "scaleFactor": 0.8}}, "color": {"color": "#475569", "highlight": "#00d2ff"}, "width": 1.5, "smooth": {"type": "cubicBezier", "roundness": 0.4}}, {"from": "sel", "to": "g4", "arrows": {"to": {"enabled": true, "scaleFactor": 0.8}}, "color": {"color": "#475569", "highlight": "#00d2ff"}, "width": 1.5, "smooth": {"type": "cubicBezier", "roundness": 0.4}}, {"from": "g1", "to": "w_sum", "arrows": {"to": {"enabled": true, "scaleFactor": 0.8}}, "color": {"color": "#475569", "highlight": "#00d2ff"}, "width": 1.5, "smooth": {"type": "cubicBezier", "roundness": 0.4}}, {"from": "w_sum", "to": "g3", "arrows": {"to": {"enabled": true, "scaleFactor": 0.8}}, "color": {"color": "#475569", "highlight": "#00d2ff"}, "width": 1.5, "smooth": {"type": "cubicBezier", "roundness": 0.4}}, {"from": "g2", "to": "carry_out", "arrows": {"to": {"enabled": true, "scaleFactor": 0.8}}, "color": {"color": "#475569", "highlight": "#00d2ff"}, "width": 1.5, "smooth": {"type": "cubicBezier", "roundness": 0.4}}, {"from": "g3", "to": "w_sel1", "arrows": {"to": {"enabled": true, "scaleFactor": 0.8}}, "color": {"color": "#475569", "highlight": "#00d2ff"}, "width": 1.5, "smooth": {"type": "cubicBezier", "roundness": 0.4}}, {"from": "w_sel1", "to": "g6", "arrows": {"to": {"enabled": true, "scaleFactor": 0.8}}, "color": {"color": "#475569", "highlight": "#00d2ff"}, "width": 1.5, "smooth": {"type": "cubicBezier", "roundness": 0.4}}, {"from": "g4", "to": "inv_sel", "arrows": {"to": {"enabled": true, "scaleFactor": 0.8}}, "color": {"color": "#475569", "highlight": "#00d2ff"}, "width": 1.5, "smooth": {"type": "cubicBezier", "roundness": 0.4}}, {"from": "inv_sel", "to": "g5", "arrows": {"to": {"enabled": true, "scaleFactor": 0.8}}, "color": {"color": "#475569", "highlight": "#00d2ff"}, "width": 1.5, "smooth": {"type": "cubicBezier", "roundness": 0.4}}, {"from": "g5", "to": "w_sel2", "arrows": {"to": {"enabled": true, "scaleFactor": 0.8}}, "color": {"color": "#475569", "highlight": "#00d2ff"}, "width": 1.5, "smooth": {"type": "cubicBezier", "roundness": 0.4}}, {"from": "w_sel2", "to": "g6", "arrows": {"to": {"enabled": true, "scaleFactor": 0.8}}, "color": {"color": "#475569", "highlight": "#00d2ff"}, "width": 1.5, "smooth": {"type": "cubicBezier", "roundness": 0.4}}, {"from": "g6", "to": "out", "arrows": {"to": {"enabled": true, "scaleFactor": 0.8}}, "color": {"color": "#475569", "highlight": "#00d2ff"}, "width": 1.5, "smooth": {"type": "cubicBezier", "roundness": 0.4}}]);
+
+            const container = document.getElementById('network');
+            const data = { nodes: nodes, edges: edges };
+            
+            let isHierarchical = true;
+
+            const hierarchicalOptions = {
+                layout: {
+                    hierarchical: {
+                        enabled: true,
+                        direction: 'LR',
+                        sortMethod: 'directed',
+                        levelSeparation: 180,
+                        nodeSpacing: 90,
+                        treeSpacing: 100
+                    }
+                },
+                physics: {
+                    hierarchicalRepulsion: { nodeDistance: 120 }
+                },
+                interaction: {
+                    hover: true,
+                    tooltipDelay: 100,
+                    zoomView: true,
+                    dragView: true
+                }
+            };
+
+            const freeOptions = {
+                layout: { hierarchical: { enabled: false } },
+                physics: {
+                    barnesHut: {
+                        gravitationalConstant: -3000,
+                        springLength: 95,
+                        springConstant: 0.04
+                    }
+                },
+                interaction: { hover: true, tooltipDelay: 100 }
+            };
+
+            let network = new vis.Network(container, data, hierarchicalOptions);
+
+            function toggleLayout() {
+                isHierarchical = !isHierarchical;
+                network.setOptions(isHierarchical ? hierarchicalOptions : freeOptions);
+            }
+        </script>
+    </body>
+    </html>
+    

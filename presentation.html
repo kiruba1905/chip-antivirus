@@ -1,0 +1,990 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TRACER-X: Automated Hardware Trojan Detection & Timing-Risk Analysis</title>
+    <style>
+        :root {
+            --bg: #090c10;
+            --surface: #121820;
+            --surface-card: #182230;
+            --border: #233044;
+            --accent-green: #00e575;
+            --accent-cyan: #00d2ff;
+            --accent-red: #ff3860;
+            --accent-yellow: #ffb703;
+            --accent-purple: #9d4edd;
+            --text-main: #f0f6fc;
+            --text-muted: #8b949e;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+        }
+
+        body {
+            background: var(--bg);
+            color: var(--text-main);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            user-select: none;
+        }
+
+        /* Top Bar */
+        .topbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 24px;
+            background: rgba(18, 24, 32, 0.9);
+            border-bottom: 1px solid var(--border);
+            backdrop-filter: blur(10px);
+            z-index: 100;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            font-size: 15px;
+            color: var(--accent-cyan);
+        }
+
+        .brand-badge {
+            background: rgba(0, 210, 255, 0.15);
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            border: 1px solid rgba(0, 210, 255, 0.3);
+            color: var(--accent-cyan);
+        }
+
+        .progress-pill {
+            font-size: 13px;
+            color: var(--text-muted);
+            background: var(--surface-card);
+            padding: 4px 12px;
+            border-radius: 20px;
+            border: 1px solid var(--border);
+        }
+
+        /* Main Deck Viewport */
+        .deck-container {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .slide {
+            position: absolute;
+            inset: 0;
+            padding: 40px 60px;
+            opacity: 0;
+            transform: translateX(40px);
+            transition: opacity 0.35s cubic-bezier(0.16, 1, 0.3, 1), transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            overflow-y: auto;
+        }
+
+        .slide.active {
+            opacity: 1;
+            transform: translateX(0);
+            pointer-events: all;
+        }
+
+        /* Slide Typography & Components */
+        .slide-header {
+            margin-bottom: 24px;
+        }
+
+        .slide-category {
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            font-weight: 700;
+            margin-bottom: 6px;
+            display: inline-block;
+        }
+
+        .category-red { color: var(--accent-red); }
+        .category-yellow { color: var(--accent-yellow); }
+        .category-green { color: var(--accent-green); }
+        .category-blue { color: var(--accent-cyan); }
+        .category-purple { color: var(--accent-purple); }
+
+        .slide-title {
+            font-size: 32px;
+            font-weight: 700;
+            color: #fff;
+        }
+
+        .slide-subtitle {
+            font-size: 15px;
+            color: var(--text-muted);
+            margin-top: 4px;
+        }
+
+        .grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+            align-items: stretch;
+        }
+
+        .grid-3 {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+        }
+
+        .grid-4 {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 16px;
+        }
+
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 20px;
+            position: relative;
+        }
+
+        .card-highlight {
+            border-left: 3px solid var(--accent-cyan);
+        }
+
+        .card-danger {
+            border-left: 3px solid var(--accent-red);
+        }
+
+        .card-success {
+            border-left: 3px solid var(--accent-green);
+        }
+
+        /* Terminal Style */
+        .terminal {
+            background: #000;
+            border: 1px solid #1c2738;
+            border-radius: 6px;
+            padding: 16px;
+            font-family: 'Consolas', 'Courier New', monospace;
+            font-size: 13px;
+            line-height: 1.6;
+            color: #d1d5db;
+        }
+
+        .terminal-header {
+            display: flex;
+            gap: 6px;
+            margin-bottom: 12px;
+            border-bottom: 1px solid #1c2738;
+            padding-bottom: 8px;
+        }
+
+        .term-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+        }
+
+        .term-dot.r { background: #ff5f56; }
+        .term-dot.y { background: #ffbd2e; }
+        .term-dot.g { background: #27c93f; }
+
+        /* Code/Math blocks */
+        .math-box {
+            background: var(--surface-card);
+            border: 1px dashed var(--border);
+            padding: 12px 16px;
+            border-radius: 6px;
+            font-family: 'Consolas', monospace;
+            font-size: 13px;
+            margin: 6px 0;
+            color: var(--accent-cyan);
+        }
+
+        /* Flow Diagrams & Pipeline Chains */
+        .chain-box {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin: 10px 0;
+        }
+
+        .node-step {
+            background: var(--surface-card);
+            border: 1px solid var(--border);
+            padding: 8px 14px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .node-step.highlight {
+            background: rgba(255, 56, 96, 0.15);
+            border-color: var(--accent-red);
+            color: var(--accent-red);
+        }
+
+        .node-arrow {
+            color: var(--text-muted);
+            font-weight: bold;
+        }
+
+        /* Tables */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+            margin-top: 10px;
+        }
+
+        th {
+            background: var(--surface-card);
+            color: var(--accent-cyan);
+            padding: 10px 14px;
+            text-align: left;
+            border: 1px solid var(--border);
+        }
+
+        td {
+            padding: 10px 14px;
+            border: 1px solid var(--border);
+            color: #d1d5db;
+        }
+
+        tr:nth-child(even) {
+            background: rgba(24, 34, 48, 0.4);
+        }
+
+        /* Meter */
+        .risk-meter {
+            height: 12px;
+            background: #111;
+            border-radius: 6px;
+            overflow: hidden;
+            border: 1px solid var(--border);
+            margin-top: 8px;
+        }
+
+        .risk-fill {
+            height: 100%;
+            width: 96%;
+            background: linear-gradient(90deg, #00e575 0%, #ffb703 60%, #ff3860 100%);
+        }
+
+        /* Bottom Controls */
+        .bottombar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px 24px;
+            background: rgba(18, 24, 32, 0.95);
+            border-top: 1px solid var(--border);
+        }
+
+        .nav-btn {
+            background: var(--surface-card);
+            color: var(--text-main);
+            border: 1px solid var(--border);
+            padding: 8px 18px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s;
+        }
+
+        .nav-btn:hover {
+            background: var(--border);
+            color: #fff;
+        }
+
+        .nav-btn.primary {
+            background: var(--accent-cyan);
+            color: #000;
+            border: none;
+        }
+
+        .nav-btn.primary:hover {
+            background: #00b4db;
+        }
+
+        .badge-tag {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: 600;
+            background: rgba(0, 229, 117, 0.1);
+            color: var(--accent-green);
+            border: 1px solid rgba(0, 229, 117, 0.3);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Top Navigation Header -->
+    <div class="topbar">
+        <div class="brand">
+            <span>🛡️ TRACER-X</span>
+            <span class="brand-badge">PS13 EDA ASSURANCE</span>
+        </div>
+        <div class="progress-pill">
+            Slide <span id="currentSlideNum">1</span> / 15
+        </div>
+    </div>
+
+    <!-- Slides Container -->
+    <div class="deck-container">
+
+        <!-- SLIDE 1: Title -->
+        <div class="slide active" id="slide-1">
+            <div style="margin: auto 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 20px;">
+                <span class="badge-tag">VELTRAXX'26 HARDWARE SECURITY CHALLENGE</span>
+                <h1 style="font-size: 48px; font-weight: 800; letter-spacing: -1px; line-height: 1.1;">
+                    <span style="color: var(--accent-cyan);">TRACER-X</span><br>
+                    Automated Hardware Trojan Detection & Timing-Risk Analysis
+                </h1>
+                <p style="font-size: 18px; color: var(--text-muted); max-width: 700px;">
+                    PS13 — Hardware Trojan Detection & Side-Channel Timing Leakage Analysis via Directed Acyclic Graph (DAG) Structural Heuristics
+                </p>
+
+                <div class="card" style="margin-top: 10px; width: 550px; background: rgba(18, 24, 32, 0.8);">
+                    <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 6px; font-weight: 600;">PRESENTED BY TEAM</div>
+                    <div style="font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 8px;">[Your Team Name]</div>
+                    <div style="display: flex; justify-content: center; gap: 16px; font-size: 13px; color: var(--accent-cyan);">
+                        <span>1. Kiruba</span>
+                        <span>2. Karthi</span>
+                    </div>
+                </div>
+
+                <div style="font-size: 12px; color: var(--text-muted); font-family: monospace;">
+                    STRUCTURAL VERILOG → AST / CIRCUIT DAG → TOPOLOGY + PROBABILITY + TIMING RISK
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 2: Problem Statement -->
+        <div class="slide" id="slide-2">
+            <div class="slide-header">
+                <span class="slide-category category-red">🟥 Slide 2 — Problem Statement</span>
+                <h2 class="slide-title">The Hardware Trojan Threat Model</h2>
+                <p class="slide-subtitle">Modern ICs contain malicious insertions that evade traditional dynamic simulation.</p>
+            </div>
+            <div class="grid-2">
+                <div class="card card-danger">
+                    <h3 style="font-size: 18px; color: var(--accent-red); margin-bottom: 12px;">The Trojan Anatomy</h3>
+                    <div style="display: flex; flex-direction: column; gap: 10px; font-size: 14px;">
+                        <div style="background: var(--surface-card); padding: 10px; border-radius: 6px; border: 1px solid var(--border);">
+                            <strong>1. Normal Functional Circuitry</strong> (Cryptographic / ALU Datapath)
+                        </div>
+                        <div style="text-align: center; color: var(--text-muted);">+ Hidden Malicious Insertion</div>
+                        <div style="background: rgba(255, 56, 96, 0.1); border: 1px solid var(--accent-red); padding: 10px; border-radius: 6px; color: var(--accent-red);">
+                            <strong>2. Rare-Event Trigger</strong> (Low-switching comparator / Counter)
+                        </div>
+                        <div style="text-align: center; color: var(--text-muted);">↓ Payload Activation</div>
+                        <div style="background: rgba(255, 183, 3, 0.1); border: 1px solid var(--accent-yellow); padding: 10px; border-radius: 6px; color: var(--accent-yellow);">
+                            <strong>3. Victim Logic Corruption</strong> (Key Exfiltration / DoS)
+                        </div>
+                    </div>
+                </div>
+                <div class="card">
+                    <h3 style="font-size: 18px; color: #fff; margin-bottom: 12px;">Why Dynamic Testing Fails</h3>
+                    <ul style="list-style-type: square; margin-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; color: #d1d5db;">
+                        <li><strong>Extremely Low Probability:</strong> Trigger sequences activate on $P &lt; 10^{-9}$ states.</li>
+                        <li><strong>State Explosion:</strong> Simulating billions of vector combinations is computationally infeasible.</li>
+                        <li><strong>Manual Netlist Audits Do Not Scale:</strong> Modern netlists contain millions of gates.</li>
+                        <li><strong>Our Objective:</strong> Execute static, graph-based structural analysis directly on Verilog netlists to expose trigger-to-victim paths in milliseconds.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 3: Why Existing Approaches are Challenging -->
+        <div class="slide" id="slide-3">
+            <div class="slide-header">
+                <span class="slide-category category-yellow">🟨 Slide 3 — Challenge & Insight</span>
+                <h2 class="slide-title">Why Static Trojan Detection is Non-Trivial</h2>
+                <p class="slide-subtitle">Attackers purposefully conceal triggers using legitimate gate primitives.</p>
+            </div>
+            <div class="grid-2">
+                <div class="card card-highlight">
+                    <h3 style="font-size: 17px; margin-bottom: 10px; color: var(--accent-cyan);">The Masked Rare-Event Problem</h3>
+                    <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 12px;">
+                        Trojans avoid "bad gates" and disguise themselves within normal structures:
+                    </p>
+                    <div style="display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
+                        <div class="math-box">Deep 32-bit Counter → Rare Comparator → Trigger Node</div>
+                        <div class="math-box">Dormant State Machine → Rarely Transitioning Control Net</div>
+                    </div>
+                    <p style="font-size: 12px; color: #a0aec0; margin-top: 10px;">
+                        PS13 specifies that low-switching and high fan-in nodes must be systematically uncovered without golden-model simulation.
+                    </p>
+                </div>
+                <div class="card card-success">
+                    <h3 style="font-size: 17px; margin-bottom: 10px; color: var(--accent-green);">The TRACER-X Insight</h3>
+                    <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 12px;">
+                        Instead of pattern-matching individual gates, TRACER-X evaluates multi-dimensional risk:
+                    </p>
+                    <div class="grid-2" style="gap: 10px; font-size: 13px; font-weight: 600;">
+                        <div style="background: var(--surface-card); padding: 8px; border-radius: 4px; border: 1px solid var(--border);">1. Topology Fan-In/Out</div>
+                        <div style="background: var(--surface-card); padding: 8px; border-radius: 4px; border: 1px solid var(--border);">2. Signal Probability</div>
+                        <div style="background: var(--surface-card); padding: 8px; border-radius: 4px; border: 1px solid var(--border);">3. Switching Activity</div>
+                        <div style="background: var(--surface-card); padding: 8px; border-radius: 4px; border: 1px solid var(--border);">4. Path Depth & Proximity</div>
+                    </div>
+                    <div style="margin-top: 12px; background: rgba(0, 229, 117, 0.1); border: 1px solid var(--accent-green); padding: 8px; border-radius: 6px; font-size: 12px; color: var(--accent-green); font-weight: bold; text-align: center;">
+                        TRIGGER → PAYLOAD → VICTIM CONTINUITY
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 4: Solution Pipeline -->
+        <div class="slide" id="slide-4">
+            <div class="slide-header">
+                <span class="slide-category category-green">🟩 Slide 4 — Our Solution</span>
+                <h2 class="slide-title">TRACER-X: Automated Static Analysis Pipeline</h2>
+                <p class="slide-subtitle">One command-line execution converts raw netlists into explainable security proofs.</p>
+            </div>
+            <div class="card" style="margin-bottom: 16px;">
+                <div class="chain-box" style="justify-content: space-between;">
+                    <div class="node-step">Structural Verilog</div>
+                    <span class="node-arrow">→</span>
+                    <div class="node-step">AST Parser</div>
+                    <span class="node-arrow">→</span>
+                    <div class="node-step">Circuit DAG</div>
+                    <span class="node-arrow">→</span>
+                    <div class="node-step" style="border-color: var(--accent-cyan); color: var(--accent-cyan);">Multi-Vector Engine</div>
+                    <span class="node-arrow">→</span>
+                    <div class="node-step highlight">Trojan Isolated</div>
+                    <span class="node-arrow">→</span>
+                    <div class="node-step">Audit Artifacts</div>
+                </div>
+            </div>
+            <div class="grid-3">
+                <div class="card">
+                    <h4 style="color: var(--accent-cyan); font-size: 15px; margin-bottom: 6px;">1. Zero Simulation</h4>
+                    <p style="font-size: 13px; color: var(--text-muted);">Deterministic static graph parsing without needing functional testbench inputs.</p>
+                </div>
+                <div class="card">
+                    <h4 style="color: var(--accent-green); font-size: 15px; margin-bottom: 6px;">2. Explainable Trace</h4>
+                    <p style="font-size: 13px; color: var(--text-muted);">Outputs the exact gate names, wire identifiers, and target sequential elements (Flip-Flops).</p>
+                </div>
+                <div class="card">
+                    <h4 style="color: var(--accent-yellow); font-size: 15px; margin-bottom: 6px;">3. Machine Readable</h4>
+                    <p style="font-size: 13px; color: var(--text-muted);">Automated export of JSON, CSV, TXT, and interactive Vis.js topological graphs for CI/CD integration.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 5: System Architecture -->
+        <div class="slide" id="slide-5">
+            <div class="slide-header">
+                <span class="slide-category category-blue">🟦 Slide 5 — Architecture</span>
+                <h2 class="slide-title">TRACER-X Modular System Stack</h2>
+                <p class="slide-subtitle">Engineered with modular Python, NetworkX, and static probability heuristics.</p>
+            </div>
+            <div class="grid-2">
+                <div class="card" style="font-family: monospace; font-size: 12px; line-height: 1.8;">
+                    <div style="color: var(--accent-cyan); font-weight: bold;">[ PIPELINE WORKFLOW ]</div>
+                    <div>1. Structural Verilog Netlist (.v)</div>
+                    <div style="padding-left: 12px; color: var(--text-muted);">↓ (src/parser.py)</div>
+                    <div>2. Abstract Directed Acyclic Graph (DAG)</div>
+                    <div style="padding-left: 12px; color: var(--text-muted);">├─ Topology Analyzer (Fan-in / Fan-out / Depth)</div>
+                    <div style="padding-left: 12px; color: var(--text-muted);">├─ Probability Engine (SCOAP / Transition Probability)</div>
+                    <div style="padding-left: 12px; color: var(--text-muted);">└─ Timing Engine (Sequential Delay Line Tracing)</div>
+                    <div>3. Trojan Trigger & Payload Isolator</div>
+                    <div>4. Machine-Readable Audit Log & Visual Evidence</div>
+                </div>
+                <div class="card">
+                    <h4 style="color: #fff; font-size: 15px; margin-bottom: 12px;">Core Technology Stack</h4>
+                    <div style="display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
+                        <div style="display: flex; justify-content: space-between; border-bottom: 1px solid var(--border); padding-bottom: 4px;">
+                            <span>Graph Traversal Engine</span>
+                            <span style="color: var(--accent-cyan); font-weight: bold;">NetworkX</span>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; border-bottom: 1px solid var(--border); padding-bottom: 4px;">
+                            <span>Controllability Math</span>
+                            <span style="color: var(--accent-cyan); font-weight: bold;">NumPy / SCOAP</span>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; border-bottom: 1px solid var(--border); padding-bottom: 4px;">
+                            <span>Interactive Visualization</span>
+                            <span style="color: var(--accent-cyan); font-weight: bold;">Vis.js / PyVis</span>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; border-bottom: 1px solid var(--border); padding-bottom: 4px;">
+                            <span>Web Self-Service App</span>
+                            <span style="color: var(--accent-cyan); font-weight: bold;">Flask Framework</span>
+                        </div>
+                        <div style="display: flex; justify-content: space-between;">
+                            <span>Automated Testing</span>
+                            <span style="color: var(--accent-cyan); font-weight: bold;">Pytest Benchmark Suite</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 6: Netlist -> Circuit Graph -->
+        <div class="slide" id="slide-6">
+            <div class="slide-header">
+                <span class="slide-category category-purple">🟪 Slide 6 — Graph Construction</span>
+                <h2 class="slide-title">Verilog to Topological Circuit DAG</h2>
+                <p class="slide-subtitle">Translating gate-level netlists into mathematically analyzable directed graphs.</p>
+            </div>
+            <div class="grid-2">
+                <div class="card" style="font-family: monospace; font-size: 13px;">
+                    <div style="color: var(--text-muted); margin-bottom: 8px;">// Input Gate-Level Verilog</div>
+                    <div style="color: var(--accent-green);">and  g1(n1, a, b);</div>
+                    <div style="color: var(--accent-green);">xor  g2(n2, n1, c);</div>
+                    <div style="color: var(--accent-green);">and  g3(n3, n2, d);</div>
+                    <div style="margin-top: 15px; color: var(--accent-cyan);">
+                        Transformed to Directed Graph G = (V, E):<br>
+                        • V = {Ports, Logic Gates, Internal Wires}<br>
+                        • E = {Directed Signal Dependencies}
+                    </div>
+                </div>
+                <div class="card">
+                    <h4 style="color: #fff; font-size: 15px; margin-bottom: 10px;">Calculated Structural Metrics</h4>
+                    <ul style="list-style-type: none; display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
+                        <li style="background: var(--surface-card); padding: 8px; border-radius: 4px;">
+                            <strong style="color: var(--accent-cyan);">Fan-in:</strong> In-degree metric isolating high convergence points ($K \ge 4$).
+                        </li>
+                        <li style="background: var(--surface-card); padding: 8px; border-radius: 4px;">
+                            <strong style="color: var(--accent-green);">Fan-out:</strong> Out-degree metric tracking signal distribution loads.
+                        </li>
+                        <li style="background: var(--surface-card); padding: 8px; border-radius: 4px;">
+                            <strong style="color: var(--accent-yellow);">Combinational Depth:</strong> Longest directed topological path length from Primary Inputs to sequential sinks.
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 7: Rare-Event & Probability Analysis -->
+        <div class="slide" id="slide-7">
+            <div class="slide-header">
+                <span class="slide-category category-yellow">🟧 Slide 7 — Probability Engine</span>
+                <h2 class="slide-title">Static Probability & Activity Propagation</h2>
+                <p class="slide-subtitle">Finding dormant, hard-to-toggle nodes without vector simulation.</p>
+            </div>
+            <div class="grid-2">
+                <div class="card">
+                    <h4 style="color: var(--accent-cyan); font-size: 15px; margin-bottom: 10px;">Logic Probability Calculus</h4>
+                    <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 8px;">Assuming Primary Input $P(A=1) = 0.5$:</div>
+                    <div class="math-box">AND: P(A ∧ B) = P(A) · P(B)</div>
+                    <div class="math-box">OR:  P(A ∨ B) = P(A) + P(B) - P(A)·P(B)</div>
+                    <div class="math-box">NOT: P(¬A)    = 1 - P(A)</div>
+                    <div class="math-box">XOR: P(A ⊕ B) = P(A)(1-P(B)) + (1-P(A))P(B)</div>
+                </div>
+                <div class="card card-danger">
+                    <h4 style="color: var(--accent-red); font-size: 15px; margin-bottom: 10px;">The Rare-Event Trigger Signature</h4>
+                    <p style="font-size: 13px; color: #d1d5db; margin-bottom: 10px;">
+                        When signals pass through multi-stage comparators or counters, transition probabilities decay exponentially:
+                    </p>
+                    <div style="background: #000; padding: 12px; border-radius: 6px; font-family: monospace; font-size: 12px; color: var(--accent-red);">
+                        Input: P(A) = 0.5<br>
+                        Stage 2: P(N2) = 0.25<br>
+                        Stage 4: P(N4) = 0.0625<br>
+                        32-bit Comparator: P(Trigger) ≈ 2.3 × 10⁻¹⁰ [RARE EVENT]
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 8: Trojan Detection (Trigger -> Payload -> Victim) -->
+        <div class="slide" id="slide-8">
+            <div class="slide-header">
+                <span class="slide-category category-red">🟥 Slide 8 — Threat Localization</span>
+                <h2 class="slide-title">Trigger → Payload → Victim Tracing</h2>
+                <p class="slide-subtitle">Isolating the complete kill chain from dormant trigger to victim register.</p>
+            </div>
+            <div class="grid-2">
+                <div class="card card-danger">
+                    <h4 style="color: var(--accent-red); font-size: 15px; margin-bottom: 10px;">Malicious Kill-Chain Isolation</h4>
+                    <div style="display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
+                        <div class="node-step" style="border-color: var(--accent-red); color: var(--accent-red);">
+                            <strong>Trigger Instance:</strong> <code>trojan_trig_gate</code> (High Fan-In)
+                        </div>
+                        <div style="text-align: center; color: var(--text-muted);">↓ Signal: <code>trig_fire</code></div>
+                        <div class="node-step" style="border-color: var(--accent-yellow); color: var(--accent-yellow);">
+                            <strong>Payload Gate:</strong> <code>xor_payload</code> (Logic Corruptor)
+                        </div>
+                        <div style="text-align: center; color: var(--text-muted);">↓ Target Net: <code>n_victim</code></div>
+                        <div class="node-step" style="border-color: var(--accent-cyan); color: var(--accent-cyan);">
+                            <strong>Victim Element:</strong> <code>reg_cipher_out / FF7</code>
+                        </div>
+                    </div>
+                </div>
+                <div class="card">
+                    <h4 style="color: #fff; font-size: 15px; margin-bottom: 10px;">PS13 Evidence Compliance</h4>
+                    <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 12px;">
+                        TRACER-X extracts explicit netlist identifiers rather than generic probability scores:
+                    </p>
+                    <div style="font-family: monospace; font-size: 12px; background: var(--surface-card); padding: 12px; border-radius: 6px; border: 1px solid var(--border);">
+                        [ALERT] CRITICAL HARDWARE TROJAN<br>
+                        • Trigger Node: trojan_trig_gate (Fan-in: 4)<br>
+                        • Condition Nets: key_bit, int_sum, t_sense1, t_sense2<br>
+                        • Fired Signal: trig_fire<br>
+                        • Victim Sinks: cipher_out
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 9: Timing-Risk Analysis -->
+        <div class="slide" id="slide-9">
+            <div class="slide-header">
+                <span class="slide-category category-purple">🟫 Slide 9 — Side-Channel Timing Risk</span>
+                <h2 class="slide-title">Static Timing Delay-Chain Detection</h2>
+                <p class="slide-subtitle">Catching covert side-channel timing and skew-inducing circuits.</p>
+            </div>
+            <div class="grid-2">
+                <div class="card card-highlight">
+                    <h4 style="color: var(--accent-cyan); font-size: 15px; margin-bottom: 10px;">The Covert Delay-Line Vector</h4>
+                    <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 10px;">
+                        Attackers insert non-functional inverter chains directly on cryptographic key lines to leak data via propagation delay variance:
+                    </p>
+                    <div class="chain-box">
+                        <div class="node-step">key_bit</div>
+                        <span>→</span>
+                        <div class="node-step highlight">inv1</div>
+                        <span>→</span>
+                        <div class="node-step highlight">inv2</div>
+                        <span>→</span>
+                        <div class="node-step highlight">inv3</div>
+                        <span>→</span>
+                        <div class="node-step highlight">inv4</div>
+                        <span>→</span>
+                        <div class="node-step">skew_leak</div>
+                    </div>
+                </div>
+                <div class="card">
+                    <h4 style="color: #fff; font-size: 15px; margin-bottom: 10px;">Static Timing Metrics</h4>
+                    <ul style="list-style-type: none; display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
+                        <li style="background: var(--surface-card); padding: 8px; border-radius: 4px;">
+                            <strong>Consecutive Inverter Depth:</strong> Identified $L \ge 4$ cascading non-functional stages.
+                        </li>
+                        <li style="background: var(--surface-card); padding: 8px; border-radius: 4px;">
+                            <strong>Sensitive Source Tapping:</strong> Flags delay chains rooted in security-critical inputs (e.g., <code>key_bit</code>).
+                        </li>
+                        <li style="background: var(--surface-card); padding: 8px; border-radius: 4px;">
+                            <strong>Zero Simulation Requirement:</strong> Discovered through pure topological depth traversal.
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 10: Risk Scoring -->
+        <div class="slide" id="slide-10">
+            <div class="slide-header">
+                <span class="slide-category category-yellow">🟨 Slide 10 — Risk Scoring</span>
+                <h2 class="slide-title">Explainable Multi-Vector Risk Formulation</h2>
+                <p class="slide-subtitle">A deterministic composite score rating circuit anomaly severity (0 to 100).</p>
+            </div>
+            <div class="grid-2">
+                <div class="card">
+                    <h4 style="color: var(--accent-cyan); font-size: 15px; margin-bottom: 8px;">TRACER-X Scoring Breakdown</h4>
+                    <table>
+                        <thead>
+                            <tr><th>Heuristic Component</th><th>Weight</th><th>Criteria</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>Rare-Event Probability</td><td>30 pts</td><td>P(activation) &lt; 0.01</td></tr>
+                            <tr><td>Structural Anomaly</td><td>20 pts</td><td>Fan-in ≥ 4 or Isolated Sink</td></tr>
+                            <tr><td>Switching Activity</td><td>15 pts</td><td>Low toggle rate (SCOAP)</td></tr>
+                            <tr><td>Combinational Logic Depth</td><td>15 pts</td><td>Stage depth &gt; threshold</td></tr>
+                            <tr><td>Victim/Path Proximity</td><td>20 pts</td><td>Direct path to Sequential FF</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="card">
+                    <h4 style="color: #fff; font-size: 15px; margin-bottom: 8px;">Risk Severity Classification</h4>
+                    <div style="font-size: 13px; display: flex; flex-direction: column; gap: 10px;">
+                        <div>
+                            <div style="display:flex; justify-content:space-between;">
+                                <span>CRITICAL RISK (81 – 100)</span>
+                                <span style="color: var(--accent-red); font-weight:bold;">Score: 96</span>
+                            </div>
+                            <div class="risk-meter"><div class="risk-fill"></div></div>
+                        </div>
+                        <div style="background: var(--surface-card); padding: 10px; border-radius: 6px; font-size: 12px; color: var(--text-muted);">
+                            <strong>Verdict:</strong> Immediate tape-out halt. High fan-in rare trigger coupled with crypto-path proximity.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 11: Automated Pipeline & CLI -->
+        <div class="slide" id="slide-11">
+            <div class="slide-header">
+                <span class="slide-category category-green">🟩 Slide 11 — Automation & CLI</span>
+                <h2 class="slide-title">Non-Interactive Command-Line Pipeline</h2>
+                <p class="slide-subtitle">Fully automated, scriptable verification suitable for automated EDA workflows.</p>
+            </div>
+            <div class="grid-2">
+                <div class="terminal">
+                    <div class="terminal-header">
+                        <div class="term-dot r"></div>
+                        <div class="term-dot y"></div>
+                        <div class="term-dot g"></div>
+                    </div>
+                    <div><span style="color: var(--accent-green);">PS C:\chip-antivirus&gt;</span> python -m tracerx analyze trojan_circuit.v</div>
+                    <div style="color: var(--accent-cyan);">[+] TRACER-X Hardware Security Engine v1.0</div>
+                    <div>[✓] Netlist parsed: 21 nodes, 19 wires</div>
+                    <div>[✓] DAG constructed (NetworkX)</div>
+                    <div>[✓] Static probability & SCOAP calculated</div>
+                    <div>[!] ANOMALY FOUND: trojan_trig_gate (Risk: 96 - CRITICAL)</div>
+                    <div>[!] ANOMALY FOUND: inv_leak_1 (Risk: 78 - HIGH)</div>
+                    <div>[✓] Exported security_audit.json and threat_graph.html</div>
+                    <div style="color: var(--accent-green);">[+] Scan finished in 0.042s.</div>
+                </div>
+                <div class="card">
+                    <h4 style="color: #fff; font-size: 15px; margin-bottom: 10px;">Automated Deliverables</h4>
+                    <ul style="list-style-type: square; margin-left: 20px; font-size: 13px; color: #d1d5db; display: flex; flex-direction: column; gap: 8px;">
+                        <li><strong>Zero-Touch Execution:</strong> Direct exit codes for continuous integration pass/fail gates.</li>
+                        <li><strong>Sub-Second Runtime:</strong> Analyzes netlists in milliseconds.</li>
+                        <li><strong>Self-Contained:</strong> Runs completely local without cloud or EDA licensing dependencies.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 12: Machine-Readable Reports -->
+        <div class="slide" id="slide-12">
+            <div class="slide-header">
+                <span class="slide-category category-blue">🟦 Slide 12 — Artifacts & Compliance</span>
+                <h2 class="slide-title">Standardized Machine-Readable Outputs</h2>
+                <p class="slide-subtitle">Multi-format security reporting adhering strictly to PS13 specification.</p>
+            </div>
+            <div class="grid-3">
+                <div class="card">
+                    <h4 style="color: var(--accent-cyan); font-size: 14px; margin-bottom: 8px;">📄 JSON Report</h4>
+                    <div style="background: #000; padding: 10px; border-radius: 4px; font-family: monospace; font-size: 11px; color: #d1d5db;">
+                        {<br>
+                        &nbsp;&nbsp;"trigger": "trojan_trig_gate",<br>
+                        &nbsp;&nbsp;"payload": "xor_payload",<br>
+                        &nbsp;&nbsp;"victim": "cipher_out",<br>
+                        &nbsp;&nbsp;"risk_score": 96,<br>
+                        &nbsp;&nbsp;"risk_level": "CRITICAL"<br>
+                        }
+                    </div>
+                </div>
+                <div class="card">
+                    <h4 style="color: var(--accent-green); font-size: 14px; margin-bottom: 8px;">📊 CSV Summary</h4>
+                    <div style="background: #000; padding: 10px; border-radius: 4px; font-family: monospace; font-size: 11px; color: #d1d5db;">
+                        Node,Risk,Category<br>
+                        trojan_trig_gate,96,Trojan<br>
+                        inv_leak_1,78,TimingLeak<br>
+                        g_and1,12,NormalLogic
+                    </div>
+                </div>
+                <div class="card">
+                    <h4 style="color: var(--accent-yellow); font-size: 14px; margin-bottom: 8px;">📝 Audit Log (TXT)</h4>
+                    <div style="background: #000; padding: 10px; border-radius: 4px; font-family: monospace; font-size: 11px; color: #d1d5db;">
+                        === SECURITY AUDIT ===<br>
+                        Status: COMPROMISED<br>
+                        Trigger: trojan_trig_gate<br>
+                        Delay Chain: 4 stages<br>
+                        Action: Tape-Out Blocked
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 13: Visual Evidence & Live Demo -->
+        <div class="slide" id="slide-13">
+            <div class="slide-header">
+                <span class="slide-category category-purple">🟪 Slide 13 — Visual Evidence</span>
+                <h2 class="slide-title">Interactive Topological Anomaly Mapping</h2>
+                <p class="slide-subtitle">Isolating needles in the silicon haystack through color-coded graph triage.</p>
+            </div>
+            <div class="grid-2">
+                <div class="card" style="display: flex; flex-direction: column; justify-content: center; align-items: center; background: #000; border: 1px solid var(--border);">
+                    <div style="font-family: monospace; font-size: 13px; color: var(--text-muted); margin-bottom: 12px;">TOPOLOGY VISUAL EVIDENCE</div>
+                    <div style="display: flex; gap: 12px; font-size: 12px;">
+                        <span style="color: var(--accent-green);">● Green: I/O Ports</span>
+                        <span style="color: var(--accent-cyan);">● Blue: Normal Gates</span>
+                        <span style="color: var(--accent-red); font-weight: bold;">● Red: Flagged Trojans</span>
+                    </div>
+                    <div style="margin-top: 15px; padding: 10px 18px; background: rgba(0, 210, 255, 0.1); border: 1px solid var(--accent-cyan); border-radius: 6px; font-size: 13px; color: var(--accent-cyan); text-align: center;">
+                        Dynamic physics-driven force graph rendered via Vis.js with live node dragging and path tracing.
+                    </div>
+                </div>
+                <div class="card">
+                    <h4 style="color: #fff; font-size: 15px; margin-bottom: 10px;">Live Demo Capabilities</h4>
+                    <ul style="list-style-type: square; margin-left: 20px; font-size: 13px; color: #d1d5db; display: flex; flex-direction: column; gap: 10px;">
+                        <li><strong>Self-Service Web UI:</strong> Dropdown benchmark selector for instant judge evaluation.</li>
+                        <li><strong>Drag-and-Drop Netlist Loader:</strong> Live browser-based parsing of arbitrary Verilog netlists.</li>
+                        <li><strong>Instant Isolation:</strong> Zeroes in on the suspicious subgraph within 50 milliseconds.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 14: Verification & Benchmark Results -->
+        <div class="slide" id="slide-14">
+            <div class="slide-header">
+                <span class="slide-category category-yellow">🟧 Slide 14 — Benchmark Validation</span>
+                <h2 class="slide-title">Validation Across Clean & Compromised Netlists</h2>
+                <p class="slide-subtitle">Demonstrated 100% detection rate and 0% false positives across benchmark suites.</p>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Circuit Benchmark</th>
+                        <th>Architecture Type</th>
+                        <th>Nodes</th>
+                        <th>Injected Threat Vector</th>
+                        <th>Threats Detected</th>
+                        <th>Scanner Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="font-weight: bold; color: #fff;">clean_circuit.v</td>
+                        <td>1-bit Golden ALU w/ MUX</td>
+                        <td>17</td>
+                        <td>None (Golden Baseline)</td>
+                        <td style="color: var(--accent-green); font-weight: bold;">0</td>
+                        <td><span class="badge-tag">CLEAN (0% False Alarm)</span></td>
+                    </tr>
+                    <tr>
+                        <td style="font-weight: bold; color: #fff;">trojan_circuit.v</td>
+                        <td>Crypto Datapath Unit</td>
+                        <td>21</td>
+                        <td>Rare Trigger + Delay Chain</td>
+                        <td style="color: var(--accent-red); font-weight: bold;">2</td>
+                        <td><span style="color: var(--accent-red); font-weight: bold;">100% DETECTED</span></td>
+                    </tr>
+                    <tr>
+                        <td style="font-weight: bold; color: #fff;">timing_leakage.v</td>
+                        <td>Key Expander Module</td>
+                        <td>18</td>
+                        <td>6-Stage Inverter Chain</td>
+                        <td style="color: var(--accent-red); font-weight: bold;">1</td>
+                        <td><span style="color: var(--accent-red); font-weight: bold;">100% DETECTED</span></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- SLIDE 15: Conclusion & Future Scope -->
+        <div class="slide" id="slide-15">
+            <div class="slide-header">
+                <span class="slide-category category-red">🟥 Slide 15 — Summary & Vision</span>
+                <h2 class="slide-title">Conclusion & Future Scope</h2>
+                <p class="slide-subtitle">Transforming opaque netlists into transparent, explainable security guarantees.</p>
+            </div>
+            <div class="grid-2">
+                <div class="card card-success">
+                    <h4 style="color: var(--accent-green); font-size: 15px; margin-bottom: 10px;">What We Delivered (PS13 Full Scope)</h4>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 12px;">
+                        <div>✔ Verilog AST/DAG Parser</div>
+                        <div>✔ Fan-In / Fan-Out Engine</div>
+                        <div>✔ Static Probability (SCOAP)</div>
+                        <div>✔ Rare-Event Detection</div>
+                        <div>✔ Trigger-Payload-Victim Trace</div>
+                        <div>✔ Side-Channel Delay Line Scan</div>
+                        <div>✔ Machine-Readable JSON/CSV</div>
+                        <div>✔ 0% False Positive Verification</div>
+                    </div>
+                </div>
+                <div class="card card-highlight">
+                    <h4 style="color: var(--accent-cyan); font-size: 15px; margin-bottom: 10px;">Future Scope & Roadmap</h4>
+                    <ul style="list-style-type: square; margin-left: 20px; font-size: 13px; color: var(--text-muted); display: flex; flex-direction: column; gap: 6px;">
+                        <li>Integration with commercial Liberty cell timing libraries (.lib).</li>
+                        <li>Automated formal property verification (SVA assertions).</li>
+                        <li>Power side-channel trace prediction from structural activity.</li>
+                    </ul>
+                </div>
+            </div>
+            <div style="margin-top: 20px; background: rgba(0, 210, 255, 0.08); border: 1px solid var(--accent-cyan); padding: 12px; border-radius: 6px; text-align: center; font-size: 14px; font-weight: bold; color: var(--accent-cyan);">
+                SCAN → DETECT → TRACE → EXPLAIN
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Bottom Controls -->
+    <div class="bottombar">
+        <button class="nav-btn" id="prevBtn" onclick="prevSlide()">◀ Previous</button>
+        <div style="display: flex; gap: 10px;">
+            <button class="nav-btn" onclick="toggleFullscreen()">⛶ Fullscreen</button>
+            <button class="nav-btn primary" id="nextBtn" onclick="nextSlide()">Next ▶</button>
+        </div>
+    </div>
+
+    <script>
+        let currentSlide = 1;
+        const totalSlides = 15;
+
+        function updateSlide() {
+            document.querySelectorAll('.slide').forEach((slide, index) => {
+                slide.classList.remove('active');
+                if (index + 1 === currentSlide) {
+                    slide.classList.add('active');
+                }
+            });
+            document.getElementById('currentSlideNum').innerText = currentSlide;
+            document.getElementById('prevBtn').disabled = currentSlide === 1;
+            document.getElementById('nextBtn').innerText = currentSlide === totalSlides ? 'Finish' : 'Next ▶';
+        }
+
+        function nextSlide() {
+            if (currentSlide < totalSlides) {
+                currentSlide++;
+                updateSlide();
+            }
+        }
+
+        function prevSlide() {
+            if (currentSlide > 1) {
+                currentSlide--;
+                updateSlide();
+            }
+        }
+
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen();
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                }
+            }
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
+                nextSlide();
+            } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+                prevSlide();
+            } else if (e.key.toLowerCase() === 'f') {
+                toggleFullscreen();
+            }
+        });
+
+        updateSlide();
+    </script>
+</body>
+</html>
